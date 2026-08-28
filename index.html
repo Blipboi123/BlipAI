@@ -1,0 +1,142 @@
+simple-ai-app/
+│
+├── main.py              # Backend kütüphanesi (FastAPI + AI API)
+├── requirements.txt     # Python kütüphane bağımlılıkları
+├── .env                 # API Anahtarı (GitHub'a YÜKLENMEYECEK)
+├── .gitignore           # Gizli dosyaları tutan dosya
+├── README.md            # GitHub projen için açıklama belgesi
+└── static/
+    └── index.html       # Web arayüzü (HTML + CSS + JS)
+fastapi==0.110.0
+uvicorn==0.28.0
+google-genai==0.1.1
+python-dotenv==1.0.1
+import os
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from dotenv import load_dotenv
+from google import genai
+
+# .env dosyasındaki değişkenleri yükle
+load_dotenv()
+
+api_key = os.getenv("GEMINI_API_KEY")
+if not api_key:
+    raise ValueError("GEMINI_API_KEY environment variable is missing.")
+
+# GenAI istemcisini başlat
+client = genai.Client(api_key=api_key)
+
+app = FastAPI(title="Simple AI Assistant")
+
+# Statik klasörü bağla
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+class ChatRequest(BaseModel):
+    message: str
+
+@app.get("/")
+async def read_index():
+    return FileResponse("static/index.html")
+
+@app.post("/api/chat")
+async def chat_endpoint(request: ChatRequest):
+    if not request.message.strip():
+        raise HTTPException(status_code=400, detail="Mesaj boş olamaz.")
+    
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=request.message
+        )
+        return {"response": response.text}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sade Yapay Zekâ Asistanı</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+        .chat-container { width: 100%; max-width: 600px; height: 80vh; background: #1e293b; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+        .chat-header { padding: 20px; background: #334155; text-align: center; border-bottom: 1px solid #475569; }
+        .chat-box { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+        .message { max-width: 80%; padding: 12px 16px; border-radius: 8px; line-height: 1.5; font-size: 15px; word-wrap: break-word; }
+        .user-message { background: #2563eb; color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
+        .ai-message { background: #475569; color: #f8fafc; align-self: flex-start; border-bottom-left-radius: 2px; }
+        .input-container { display: flex; padding: 15px; background: #334155; gap: 10px; }
+        input { flex: 1; padding: 12px; border: none; border-radius: 6px; background: #0f172a; color: white; outline: none; font-size: 15px; }
+        button { padding: 12px 20px; border: none; border-radius: 6px; background: #2563eb; color: white; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        button:hover { background: #1d4ed8; }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <h2>AI Assistant</h2>
+        </div>
+        <div class="chat-box" id="chatBox">
+            <div class="message ai-message">Merhaba! Sana nasıl yardımcı olabilirim?</div>
+        </div>
+        <div class="input-container">
+            <input type="text" id="userInput" placeholder="Mesajınızı yazın..." onkeypress="handleKeyPress(event)">
+            <button onclick="sendMessage()">Gönder</button>
+        </div>
+    </div>
+
+    <script>
+        async function sendMessage() {
+            const input = document.getElementById('userInput');
+            const chatBox = document.getElementById('chatBox');
+            const message = input.value.trim();
+
+            if (!message) return;
+
+            // Kullanıcı mesajını ekrana ekle
+            appendMessage(message, 'user-message');
+            input.value = '';
+
+            // AI Yükleniyor mesajı
+            const loadingDiv = appendMessage('Düşünüyor...', 'ai-message');
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: message })
+                });
+
+                const data = await response.json();
+                if (response.ok) {
+                    loadingDiv.innerText = data.response;
+                } else {
+                    loadingDiv.innerText = "Hata: " + (data.detail || "Bir sorun oluştu.");
+                }
+            } catch (error) {
+                loadingDiv.innerText = "Sunucuya bağlanırken bir hata oluştu.";
+            }
+
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        function appendMessage(text, className) {
+            const chatBox = document.getElementById('chatBox');
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `message ${className}`;
+            msgDiv.innerText = text;
+            chatBox.appendChild(msgDiv);
+            chatBox.scrollTop = chatBox.scrollHeight;
+            return msgDiv;
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') sendMessage();
+        }
+    </script>
+</body>
+</html>
